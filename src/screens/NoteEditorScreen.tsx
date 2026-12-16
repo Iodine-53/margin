@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -28,7 +29,6 @@ import { clockTime, pluralise, relativeTime } from '@/lib/format';
 import { createId } from '@/lib/id';
 import { pickImageFromLibrary } from '@/lib/images';
 import {
-  convertTextBlock,
   createBlock,
   ensureTextAfter,
   insertBlock,
@@ -40,7 +40,7 @@ import {
 } from '@/lib/notes';
 import { useAppState } from '@/store/app-store';
 import { fonts } from '@/theme/typography';
-import type { Block, BlockKind, CodeBlock, ImageBlock, Note, TextBlock, TextBlockKind } from '@/types';
+import type { Block, BlockKind, CodeBlock, ImageBlock, Note, TextBlock } from '@/types';
 
 interface FocusRequest {
   id: string;
@@ -74,6 +74,38 @@ export function NoteEditorScreen({
     focusCounter.current += 1;
     setFocus({ id, token: focusCounter.current });
   }, []);
+
+  /**
+   * Tapping blank space, a margin or the header leaves editing: clear any
+   * block selection, blur the active field and put the keyboard away — never
+   * pull focus into a text line the user did not tap.
+   */
+  const blurActive = useCallback(() => {
+    setSelectedBlockId(null);
+    setFocus(null);
+    Keyboard.dismiss();
+    if (Platform.OS === 'web') {
+      const doc = (globalThis as unknown as { document?: { activeElement?: { blur?: () => void } | null } })
+        .document;
+      doc?.activeElement?.blur?.();
+    }
+  }, []);
+
+  /**
+   * Every note opens with one plain editable text line at the end to write
+   * into. This runs once per opened note, never while typing, so typing in
+   * that last line does not spawn another line underneath the caret.
+   */
+  const ensuredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!note || ensuredFor.current === noteId) return;
+    ensuredFor.current = noteId;
+    if (trailingEmptyText(note) === null) {
+      updateNote(note.id, (current) =>
+        trailingEmptyText(current) === null ? insertBlock(current, createBlock('text')) : current,
+      );
+    }
+  }, [note, noteId, updateNote]);
 
   /** A new note drops the caret straight into its normal text line. */
   useEffect(() => {
@@ -130,21 +162,8 @@ export function NoteEditorScreen({
 
     const block = createBlock(kind);
     updateNote(note.id, (current) => appendBlock(current, block));
-    setSelectedBlockId(block.id);
-    requestFocus(block.id);
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-  };
-
-  const focusTrailingText = () => {
-    if (!note) return;
-    const tail = trailingEmptyText(note);
-    if (tail) {
-      requestFocus(tail.id);
-      return;
-    }
-    const block = createBlock('text');
-    updateNote(note.id, (current) => insertBlock(current, block));
-    setSelectedBlockId(null);
+    // Only code blocks get the move/delete toolbar; writing lines stay clean.
+    setSelectedBlockId(kind === 'code' ? block.id : null);
     requestFocus(block.id);
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
@@ -233,10 +252,10 @@ export function NoteEditorScreen({
           : 'Saved';
   const statusColor =
     saveState === 'error' ? palette.danger : saveState === 'saving' ? palette.pin : palette.accent;
-  const needsTailHint = trailingEmptyText(note) === null;
 
   const renderBlock = (block: Block) => {
     const select = () => setSelectedBlockId(block.id);
+    const clearSelection = () => setSelectedBlockId(null);
 
     if (block.kind === 'text' || block.kind === 'heading') {
       return (
@@ -244,7 +263,7 @@ export function NoteEditorScreen({
           block={block}
           autoFocus={focus?.id === block.id}
           focusToken={focus?.token ?? 0}
-          onFocus={select}
+          onFocus={clearSelection}
           onChange={(next) => patch((current) => withBlock(current, block.id, () => next))}
           onPasteCode={(detection) => handlePastedCode(block, detection)}
         />
@@ -256,7 +275,7 @@ export function NoteEditorScreen({
         <ChecklistBlockView
           block={block}
           autoFocus={focus?.id === block.id}
-          onFocus={select}
+          onFocus={clearSelection}
           onChange={(next) => patch((current) => withBlock(current, block.id, () => next))}
         />
       );
@@ -290,7 +309,10 @@ export function NoteEditorScreen({
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
       <SafeAreaView edges={['top']} style={styles.flex}>
-        <View style={[styles.header, { borderBottomColor: palette.hairline }]}>
+        <Pressable
+          onPress={blurActive}
+          style={[styles.header, { borderBottomColor: palette.hairline }]}
+        >
           <IconButton
             name="chevron-back"
             label="Back to notes"
@@ -320,7 +342,7 @@ export function NoteEditorScreen({
               onPress={() => setMenuOpen(true)}
             />
           </View>
-        </View>
+        </Pressable>
 
         <KeyboardAvoidingView
           style={styles.flex}
@@ -334,14 +356,24 @@ export function NoteEditorScreen({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Text style={[styles.meta, { color: palette.textMuted }]}>
-              Edited {relativeTime(note.updatedAt)} · {pluralise(note.blocks.length, 'block')}
-            </Text>
+            {/* Taps that land on empty margins fall through to here and blur. */}
+            <Pressable
+              accessible={false}
+              importantForAccessibility="no"
+              onPress={blurActive}
+              style={StyleSheet.absoluteFill}
+            />
+            <Pressable onPress={blurActive}>
+              <Text style={[styles.meta, { color: palette.textMuted }]}>
+                Edited {relativeTime(note.updatedAt)} · {pluralise(note.blocks.length, 'block')}
+              </Text>
+            </Pressable>
 
             <AutoTextInput
               ref={titleRef}
               value={note.title}
               onChangeText={(title) => patch((current) => ({ ...current, title }))}
+              onFocus={() => setSelectedBlockId(null)}
               accessibilityLabel="Note title"
               placeholder="Untitled note"
               placeholderTextColor={palette.textMuted}
@@ -389,10 +421,14 @@ export function NoteEditorScreen({
               )}
             </View>
 
-            <View style={[styles.divider, { backgroundColor: palette.hairline }]} />
+            <Pressable onPress={blurActive} hitSlop={8}>
+              <View style={[styles.divider, { backgroundColor: palette.hairline }]} />
+            </Pressable>
 
             {note.blocks.map((block, index) => {
-              const selected = selectedBlockId === block.id;
+              // Writing lines (text, heading, checklist) never show a toolbar.
+              const selected =
+                selectedBlockId === block.id && (block.kind === 'code' || block.kind === 'image');
               return (
                 <View key={block.id} style={styles.blockWrap}>
                   {selected ? (
@@ -401,17 +437,8 @@ export function NoteEditorScreen({
                   <View style={styles.blockBody}>{renderBlock(block)}</View>
                   {selected ? (
                     <BlockToolbar
-                      kind={block.kind}
                       canMoveUp={index > 0}
                       canMoveDown={index < note.blocks.length - 1}
-                      onKindChange={(kind: TextBlockKind | 'checklist') => {
-                        if (block.kind !== 'text' && block.kind !== 'heading' && block.kind !== 'checklist') {
-                          return;
-                        }
-                        const converted = convertTextBlock(block, kind);
-                        patch((current) => withBlock(current, block.id, () => converted));
-                        setSelectedBlockId(converted.id);
-                      }}
                       onMoveUp={() => patch((current) => shiftBlock(current, block.id, -1))}
                       onMoveDown={() => patch((current) => shiftBlock(current, block.id, 1))}
                       onDelete={() => {
@@ -424,20 +451,13 @@ export function NoteEditorScreen({
               );
             })}
 
-            {/* The rest of the page is a normal text line: tap it and type. */}
+            {/* Blank space under the note: tapping here just stops editing. */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Write a new text line"
-              onPress={focusTrailingText}
+              accessibilityLabel="Dismiss editing"
+              onPress={blurActive}
               style={styles.canvasTail}
-            >
-              {needsTailHint ? (
-                <View style={styles.tailHint}>
-                  <Ionicons name="add" size={15} color={palette.textMuted} />
-                  <Text style={[styles.tailHintText, { color: palette.textMuted }]}>Write a line</Text>
-                </View>
-              ) : null}
-            </Pressable>
+            />
           </ScrollView>
 
           <SafeAreaView edges={['bottom']} style={{ backgroundColor: palette.surface }}>
@@ -592,17 +612,6 @@ const styles = StyleSheet.create({
     paddingLeft: 9,
     paddingTop: 4,
     paddingBottom: 28,
-  },
-  tailHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 26,
-    opacity: 0.75,
-  },
-  tailHintText: {
-    fontFamily: fonts.sans,
-    fontSize: 14,
   },
   missing: {
     flex: 1,
