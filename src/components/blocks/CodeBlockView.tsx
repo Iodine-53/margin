@@ -6,6 +6,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 
 import { useToast } from '@/components/Toast';
 import { Chip } from '@/components/primitives';
+import { pluralise } from '@/lib/format';
 import { LANGUAGES, TOKEN_COLORS, highlight, languageMeta } from '@/lib/highlight';
 import { CODE_CARD } from '@/theme/tokens';
 import { fonts } from '@/theme/typography';
@@ -136,7 +137,11 @@ export function CodeBlockView({
 
       <View style={styles.footer}>
         <Text style={styles.footerText}>
-          {language.label} · {lines.filter((line, index) => index < lines.length - 1 || line.some((token) => token.text.trim())).length} lines
+          {language.label} ·{' '}
+          {pluralise(
+            lines.filter((line, index) => index < lines.length - 1 || line.some((token) => token.text.trim())).length,
+            'line',
+          )}
         </Text>
         <View style={styles.footerActions}>
           <Pressable

@@ -23,28 +23,38 @@ import { CodeBlockView } from '@/components/blocks/CodeBlockView';
 import { ImageBlockView } from '@/components/blocks/ImageBlockView';
 import { TextBlockView } from '@/components/blocks/TextBlockView';
 import { usePalette } from '@/hooks/use-palette';
+import type { PasteDetection } from '@/lib/code-detect';
 import { clockTime, pluralise, relativeTime } from '@/lib/format';
+import { createId } from '@/lib/id';
 import { pickImageFromLibrary } from '@/lib/images';
 import {
   convertTextBlock,
   createBlock,
+  ensureTextAfter,
   insertBlock,
   removeBlock,
+  replaceBlockRange,
   shiftBlock,
+  trailingEmptyText,
   withBlock,
 } from '@/lib/notes';
 import { useAppState } from '@/store/app-store';
 import { fonts } from '@/theme/typography';
-import type { Block, BlockKind, ImageBlock, Note, TextBlockKind } from '@/types';
+import type { Block, BlockKind, CodeBlock, ImageBlock, Note, TextBlock, TextBlockKind } from '@/types';
+
+interface FocusRequest {
+  id: string;
+  token: number;
+}
 
 export function NoteEditorScreen({
   noteId,
   onBack,
-  autoFocusTitle,
+  startsInBody,
 }: {
   noteId: string;
   onBack: () => void;
-  autoFocusTitle?: boolean;
+  startsInBody?: boolean;
 }) {
   const palette = usePalette();
   const toast = useToast();
@@ -52,17 +62,30 @@ export function NoteEditorScreen({
   const note = getNote(noteId);
 
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
-  const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tagDraft, setTagDraft] = useState<string | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const titleRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const focusCounter = useRef(0);
+  const startedInBody = useRef(false);
 
+  const requestFocus = useCallback((id: string) => {
+    focusCounter.current += 1;
+    setFocus({ id, token: focusCounter.current });
+  }, []);
+
+  /** A new note drops the caret straight into its normal text line. */
   useEffect(() => {
-    if (!autoFocusTitle) return;
-    const timer = setTimeout(() => titleRef.current?.focus(), 120);
+    if (!startsInBody || startedInBody.current || !note) return;
+    startedInBody.current = true;
+    const body = note.blocks.find((block) => block.kind === 'text' || block.kind === 'heading');
+    const timer = setTimeout(() => {
+      if (body) requestFocus(body.id);
+      else titleRef.current?.focus();
+    }, 180);
     return () => clearTimeout(timer);
-  }, [autoFocusTitle]);
+  }, [note, requestFocus, startsInBody]);
 
   const patch = useCallback(
     (updater: (current: Note) => Note) => {
@@ -75,17 +98,27 @@ export function NoteEditorScreen({
   const handleAddBlock = async (kind: BlockKind) => {
     if (!note) return;
 
+    /**
+     * New blocks land where the free line at the end of the note was, and a
+     * fresh normal text line is always left underneath them.
+     */
+    const appendBlock = (current: Note, block: Block): Note => {
+      const tail = trailingEmptyText(current);
+      if (tail) return replaceBlockRange(current, tail.id, tail.id, [block, { ...tail }]);
+      return ensureTextAfter(insertBlock(current, block), block.id).note;
+    };
+
     if (kind === 'image') {
       try {
         const picked = await pickImageFromLibrary();
         if (!picked) return;
-        const block = {
+        const block: ImageBlock = {
           ...(createBlock('image') as ImageBlock),
           uri: picked.uri,
           aspectRatio: picked.aspectRatio,
           name: picked.name,
         };
-        updateNote(note.id, (current) => insertBlock(current, block));
+        updateNote(note.id, (current) => appendBlock(current, block));
         setSelectedBlockId(block.id);
         toast.show('Image added');
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -96,10 +129,72 @@ export function NoteEditorScreen({
     }
 
     const block = createBlock(kind);
-    updateNote(note.id, (current) => insertBlock(current, block));
+    updateNote(note.id, (current) => appendBlock(current, block));
     setSelectedBlockId(block.id);
-    setFocusBlockId(block.id);
+    requestFocus(block.id);
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  };
+
+  const focusTrailingText = () => {
+    if (!note) return;
+    const tail = trailingEmptyText(note);
+    if (tail) {
+      requestFocus(tail.id);
+      return;
+    }
+    const block = createBlock('text');
+    updateNote(note.id, (current) => insertBlock(current, block));
+    setSelectedBlockId(null);
+    requestFocus(block.id);
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  };
+
+  /** A pasted code snippet becomes a code block, with prose around it intact. */
+  const handlePastedCode = (block: TextBlock, detection: PasteDetection) => {
+    if (!note) return;
+    const codeBlock: CodeBlock = {
+      id: createId('b'),
+      kind: 'code',
+      language: detection.language,
+      code: detection.code,
+    };
+    const before = detection.before.replace(/\s+$/, '');
+    const after = detection.after.replace(/^\s+/, '');
+    const sequence: Block[] = [];
+
+    if (before.trim()) sequence.push({ ...block, text: before });
+    sequence.push(codeBlock);
+
+    let focusId: string;
+    if (after.trim()) {
+      const afterBlock: TextBlock = { id: createId('b'), kind: 'text', text: after };
+      sequence.push(afterBlock);
+      focusId = afterBlock.id;
+    } else {
+      const tail = createBlock('text');
+      sequence.push(tail);
+      focusId = tail.id;
+    }
+
+    const firstId = sequence[0].id;
+    const lastId = sequence[sequence.length - 1].id;
+
+    updateNote(note.id, (current) => replaceBlockRange(current, block.id, block.id, sequence));
+    setSelectedBlockId(null);
+    requestFocus(focusId);
+
+    toast.show(`Detected ${languageLabelOf(detection)} code`, {
+      action: {
+        label: 'Undo',
+        onPress: () => {
+          updateNote(note.id, (current) =>
+            replaceBlockRange(current, firstId, lastId, [{ ...block, text: detection.fullText }]),
+          );
+          setSelectedBlockId(null);
+          requestFocus(block.id);
+        },
+      },
+    });
   };
 
   const commitTag = () => {
@@ -138,6 +233,7 @@ export function NoteEditorScreen({
           : 'Saved';
   const statusColor =
     saveState === 'error' ? palette.danger : saveState === 'saving' ? palette.pin : palette.accent;
+  const needsTailHint = trailingEmptyText(note) === null;
 
   const renderBlock = (block: Block) => {
     const select = () => setSelectedBlockId(block.id);
@@ -146,9 +242,11 @@ export function NoteEditorScreen({
       return (
         <TextBlockView
           block={block}
-          autoFocus={focusBlockId === block.id}
+          autoFocus={focus?.id === block.id}
+          focusToken={focus?.token ?? 0}
           onFocus={select}
           onChange={(next) => patch((current) => withBlock(current, block.id, () => next))}
+          onPasteCode={(detection) => handlePastedCode(block, detection)}
         />
       );
     }
@@ -157,7 +255,7 @@ export function NoteEditorScreen({
       return (
         <ChecklistBlockView
           block={block}
-          autoFocus={focusBlockId === block.id}
+          autoFocus={focus?.id === block.id}
           onFocus={select}
           onChange={(next) => patch((current) => withBlock(current, block.id, () => next))}
         />
@@ -168,7 +266,7 @@ export function NoteEditorScreen({
       return (
         <CodeBlockView
           block={block}
-          autoFocus={focusBlockId === block.id}
+          autoFocus={focus?.id === block.id}
           onFocus={select}
           onChange={(next) => patch((current) => withBlock(current, block.id, () => next))}
         />
@@ -325,6 +423,21 @@ export function NoteEditorScreen({
                 </View>
               );
             })}
+
+            {/* The rest of the page is a normal text line: tap it and type. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Write a new text line"
+              onPress={focusTrailingText}
+              style={styles.canvasTail}
+            >
+              {needsTailHint ? (
+                <View style={styles.tailHint}>
+                  <Ionicons name="add" size={15} color={palette.textMuted} />
+                  <Text style={[styles.tailHintText, { color: palette.textMuted }]}>Write a line</Text>
+                </View>
+              ) : null}
+            </Pressable>
           </ScrollView>
 
           <SafeAreaView edges={['bottom']} style={{ backgroundColor: palette.surface }}>
@@ -349,6 +462,25 @@ export function NoteEditorScreen({
       />
     </View>
   );
+}
+
+function languageLabelOf(detection: PasteDetection): string {
+  switch (detection.language) {
+    case 'typescript':
+      return 'TypeScript';
+    case 'javascript':
+      return 'JavaScript';
+    case 'php':
+      return 'PHP';
+    case 'python':
+      return 'Python';
+    case 'bash':
+      return 'Bash';
+    case 'json':
+      return 'JSON';
+    default:
+      return 'code';
+  }
 }
 
 const styles = StyleSheet.create({
@@ -387,9 +519,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   content: {
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 14,
-    paddingBottom: 40,
+    paddingBottom: 12,
   },
   meta: {
     fontFamily: fonts.sansSemiBold,
@@ -452,6 +585,24 @@ const styles = StyleSheet.create({
     width: 2,
     borderRadius: 1,
     opacity: 0.65,
+  },
+  canvasTail: {
+    flexGrow: 1,
+    minHeight: 120,
+    paddingLeft: 9,
+    paddingTop: 4,
+    paddingBottom: 28,
+  },
+  tailHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 26,
+    opacity: 0.75,
+  },
+  tailHintText: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
   },
   missing: {
     flex: 1,

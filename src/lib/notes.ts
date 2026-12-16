@@ -169,6 +169,36 @@ export function shiftBlock(note: Note, blockId: string, direction: -1 | 1): Note
   return { ...note, blocks };
 }
 
+/** Replace the blocks between two ids (inclusive) with a new sequence. */
+export function replaceBlockRange(note: Note, startId: string, endId: string, next: Block[]): Note {
+  const start = note.blocks.findIndex((block) => block.id === startId);
+  const end = note.blocks.findIndex((block) => block.id === endId);
+  if (start === -1 || end === -1 || end < start) return note;
+  const blocks = [...note.blocks.slice(0, start), ...next, ...note.blocks.slice(end + 1)];
+  return { ...note, blocks: blocks.length > 0 ? blocks : [createBlock('text')] };
+}
+
+/**
+ * Guarantee a normal text line directly after a block, so a code or image
+ * block never leaves the writer with nowhere to continue typing.
+ */
+export function ensureTextAfter(note: Note, blockId: string): { note: Note; textId: string } {
+  const index = note.blocks.findIndex((block) => block.id === blockId);
+  if (index === -1) return { note, textId: blockId };
+  const next = note.blocks[index + 1];
+  if (next && next.kind === 'text') return { note, textId: next.id };
+
+  const textBlock = createBlock('text');
+  return { note: insertBlock(note, textBlock, index + 1), textId: textBlock.id };
+}
+
+/** The empty text block at the very end of a note, if it has one. */
+export function trailingEmptyText(note: Note): TextBlock | null {
+  const last = note.blocks[note.blocks.length - 1];
+  if (last && last.kind === 'text' && last.text.trim().length === 0) return last;
+  return null;
+}
+
 /** Switching a text-ish block's kind keeps whatever the user already typed. */
 export function convertTextBlock(block: TextBlock | ChecklistBlock, kind: TextBlockKind | 'checklist'): Block {
   if (kind === 'checklist') {

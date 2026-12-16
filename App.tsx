@@ -56,7 +56,7 @@ function Shell() {
       ) : (
         <NoteEditorScreen
           noteId={route.noteId}
-          autoFocusTitle={route.isNew}
+          startsInBody={route.isNew}
           onBack={() => setRoute({ name: 'list' })}
         />
       )}

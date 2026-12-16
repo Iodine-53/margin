@@ -1,47 +1,97 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { usePalette } from '@/hooks/use-palette';
 import { fonts } from '@/theme/typography';
 
+export interface ToastAction {
+  label: string;
+  onPress: () => void;
+}
+
+export interface ToastOptions {
+  /** A single tap target shown on the pill, e.g. Undo. */
+  action?: ToastAction;
+  /** How long the pill stays up, in ms. Defaults to 1900, or 4600 with an action. */
+  duration?: number;
+}
+
 interface ToastContextValue {
-  show: (message: string) => void;
+  show: (message: string, options?: ToastOptions) => void;
+  hide: () => void;
 }
 
 const ToastContext = React.createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const palette = usePalette();
-  const [message, setMessage] = useState<string | null>(null);
+  const [content, setContent] = useState<{ message: string; action?: ToastAction } | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const fadeOut = useCallback(() => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+    Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: false }).start(({ finished }) => {
+      if (finished) setContent(null);
+    });
+  }, [opacity]);
+
   const show = useCallback(
-    (text: string) => {
-      setMessage(text);
+    (text: string, options?: ToastOptions) => {
+      setContent({ message: text, action: options?.action });
       if (hideTimer.current) clearTimeout(hideTimer.current);
+      opacity.stopAnimation();
       Animated.timing(opacity, { toValue: 1, duration: 140, useNativeDriver: false }).start();
-      hideTimer.current = setTimeout(() => {
-        Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: false }).start(({ finished }) => {
-          if (finished) setMessage(null);
-        });
-      }, 1900);
+      const duration = options?.duration ?? (options?.action ? 4600 : 1900);
+      hideTimer.current = setTimeout(fadeOut, duration);
     },
-    [opacity],
+    [fadeOut, opacity],
   );
 
-  useEffect(() => () => {
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    },
+    [],
+  );
+
+  const action = content?.action;
 
   return (
-    <ToastContext.Provider value={{ show }}>
+    <ToastContext.Provider value={{ show, hide: fadeOut }}>
       <View style={styles.root}>
         {children}
-        {message ? (
-          <Animated.View pointerEvents="none" style={[styles.host, { opacity }]}>
+        {content ? (
+          <Animated.View pointerEvents="box-none" style={[styles.host, { opacity }]}>
             <View style={[styles.toast, { backgroundColor: palette.isDark ? '#E9E6DD' : '#23211C' }]}>
-              <Text style={[styles.text, { color: palette.isDark ? '#14130F' : '#FBF8F0' }]}>{message}</Text>
+              <Text style={[styles.text, { color: palette.isDark ? '#14130F' : '#FBF8F0' }]}>
+                {content.message}
+              </Text>
+              {action ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  onPress={() => {
+                    fadeOut();
+                    action.onPress();
+                  }}
+                  hitSlop={10}
+                  style={({ pressed }) => [
+                    styles.action,
+                    {
+                      backgroundColor: palette.isDark ? 'rgba(20,19,15,0.1)' : 'rgba(251,248,240,0.14)',
+                      opacity: pressed ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.actionText, { color: palette.isDark ? '#14130F' : '#FBF8F0' }]}>
+                    {action.label}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </Animated.View>
         ) : null}
@@ -67,8 +117,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   toast: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 16,
+    paddingRight: 10,
+    paddingVertical: 9,
     borderRadius: 14,
     shadowColor: '#000',
     shadowOpacity: 0.22,
@@ -79,5 +133,18 @@ const styles = StyleSheet.create({
   text: {
     fontFamily: fonts.sansMedium,
     fontSize: 13,
+    flexShrink: 1,
+  },
+  action: {
+    height: 26,
+    paddingHorizontal: 11,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 12,
+    letterSpacing: 0.1,
   },
 });
