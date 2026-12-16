@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Margin",
+    "slug": "margin-notes",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "margin",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F4F1E8",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.margin.notes"
+    },
+    "android": {
+      "package": "app.margin.notes",
+      "adaptiveIcon": {
+        "backgroundColor": "#1E5748",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png",
+      "name": "Margin"
+    },
+    "experiments": {
+      "baseUrl": "/margin"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Margin uses your photos so you can drop them into a note."
+        }
+      ],
+      "expo-asset"
+    ]
+  }
+}

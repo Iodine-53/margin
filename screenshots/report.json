@@ -1,0 +1,138 @@
+{
+  "generatedAt": "2026-12-16T11:59:12Z",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "screenshots": [
+    "/workspace/projects/note-app-rn/screenshots/01-notes-list.png",
+    "/workspace/projects/note-app-rn/screenshots/09-seed-note-code-checklist.png",
+    "/workspace/projects/note-app-rn/screenshots/06-search.png",
+    "/workspace/projects/note-app-rn/screenshots/07-note-actions.png",
+    "/workspace/projects/note-app-rn/screenshots/03-new-note-blocks.png",
+    "/workspace/projects/note-app-rn/screenshots/03b-checklist-switch.png",
+    "/workspace/projects/note-app-rn/screenshots/02-note-editor-code-image.png",
+    "/workspace/projects/note-app-rn/screenshots/04-dark-mode.png",
+    "/workspace/projects/note-app-rn/screenshots/05-dark-editor.png",
+    "/workspace/projects/note-app-rn/screenshots/08-wide-viewport.png"
+  ],
+  "checks": {
+    "fonts_loaded": true,
+    "seed_note_cards": 4,
+    "seed_pinned_badge": true,
+    "seed_code_badge": true,
+    "list_overflow": {
+      "viewport": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": false,
+      "offenders": []
+    },
+    "search_shopora": [
+      1,
+      0
+    ],
+    "search_no_results": true,
+    "filter_expo_cards": 1,
+    "pin_toast": true,
+    "pinned_after_pin": 2,
+    "text_blocks_after_add": 2,
+    "code_preview_lines": true,
+    "code_tokens_coloured": 9,
+    "copy_toast": true,
+    "clipboard_matches": true,
+    "image_block_present": true,
+    "image_block_src_prefix": "data:image/png;base64,",
+    "toolbar_visible": true,
+    "block_order": {
+      "kinds": [
+        "text",
+        "text",
+        "code",
+        "image"
+      ],
+      "swapped_first_two": true,
+      "before": [
+        "b_mxq2ud3a2rc5fp",
+        "b_mxq2udlb34fh9d",
+        "b_mxq2uee0445ghy",
+        "b_mxq2ug7u5oq5at"
+      ],
+      "after": [
+        "b_mxq2udlb34fh9d",
+        "b_mxq2ud3a2rc5fp",
+        "b_mxq2uee0445ghy",
+        "b_mxq2ug7u5oq5at"
+      ]
+    },
+    "kind_switch_checklist": true,
+    "editor_overflow": {
+      "viewport": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": false,
+      "offenders": []
+    },
+    "persisted_card_in_list": true,
+    "persisted_title": true,
+    "persisted_text": true,
+    "persisted_second_text": true,
+    "persisted_code": true,
+    "persisted_image": true,
+    "persisted_note_id": true,
+    "persisted_blocks": [
+      "text",
+      "text",
+      "code",
+      "image"
+    ],
+    "theme_in_storage": "night",
+    "dark_list_overflow": {
+      "viewport": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": false,
+      "offenders": []
+    },
+    "dark_editor_overflow": {
+      "viewport": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": false,
+      "offenders": []
+    },
+    "theme_persisted": "rgb(15, 18, 17)",
+    "block_delete": {
+      "before": 2,
+      "after": 1
+    },
+    "delete_flow": {
+      "before": 6,
+      "after": 5
+    },
+    "delete_toast": true,
+    "final_overflow": {
+      "viewport": 390,
+      "documentScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "overflow": false,
+      "offenders": []
+    },
+    "save_state_after_reload": true,
+    "desktop_overflow": {
+      "viewport": 1280,
+      "documentScrollWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "overflow": false,
+      "offenders": []
+    },
+    "desktop_column_width": 524,
+    "screenshot_count": 10,
+    "console": {
+      "errors": [],
+      "pageErrors": [],
+      "failedRequests": []
+    },
+    "zero_console_errors": true
+  }
+}
